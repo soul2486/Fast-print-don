@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test d'envoi Drive</title>
+<style>
+  :root { --fond:#fafaf8; --encre:#1a1a1a; --gris:#5c5c58; --bord:#d8d8d2; --bleu:#1f5fad; --ok:#1d7a3d; --ko:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; font:16px/1.5 system-ui, sans-serif; background:var(--fond); color:var(--encre); }
+  main { max-width:560px; margin:auto; }
+  h1 { font-size:20px; margin:0 0 4px; } p.aide { color:var(--gris); margin:0 0 16px; font-size:14px; }
+  fieldset { border:1px solid var(--bord); border-radius:8px; padding:12px; margin:0 0 12px; }
+  legend { font-weight:600; padding:0 4px; }
+  label { display:block; font-size:14px; color:var(--gris); margin-top:8px; }
+  input, select, button { width:100%; font:inherit; padding:10px; border:1px solid var(--bord); border-radius:6px; background:#fff; }
+  button { background:var(--bleu); color:#fff; border:0; margin-top:12px; font-weight:600; }
+  button:disabled { opacity:.5; }
+  #journal { white-space:pre-wrap; font:13px/1.5 ui-monospace, monospace; background:#fff; border:1px solid var(--bord); border-radius:8px; padding:12px; min-height:120px; }
+  .ok { color:var(--ok); } .ko { color:var(--ko); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Test d'envoi direct vers Google Drive</h1>
+  <p class="aide">Vérifie le parcours complet : connexion, empreintes, doublons, envoi direct du navigateur vers Drive, puis création de la demande.</p>
+
+  <fieldset>
+    <legend>1. Connexion</legend>
+    <label>Adresse de l'API <input id="api" value="http://localhost:5000"></label>
+    <label>Téléphone <input id="tel" value="+237600000000" inputmode="tel"></label>
+    <label>PIN (4 à 6 chiffres) <input id="pin" type="password" inputmode="numeric" maxlength="6"></label>
+    <button id="btnConnexion">Se connecter</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>2. Fichier et classement</legend>
+    <label>Fichier (image ou PDF) <input id="fichier" type="file" accept="image/*,application/pdf"></label>
+    <label>Classe <select id="classe"></select></label>
+    <label>Matière <select id="matiere"></select></label>
+    <label>Type <select id="type"></select></label>
+    <label>Copies <input id="copies" type="number" value="1" min="1"></label>
+    <button id="btnEnvoyer" disabled>Envoyer</button>
+  </fieldset>
+
+  <div id="journal"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let jeton = null;
+
+function log(msg, cls) {
+  const l = document.createElement('div');
+  if (cls) l.className = cls;
+  l.textContent = msg;
+  $('journal').append(l);
+}
+
+async function appel(chemin, options = {}) {
+  const res = await fetch($('api').value.replace(/\/$/, '') + chemin, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(jeton ? { Authorization: 'Bearer ' + jeton } : {}), ...options.headers }
+  });
+  const corps = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`${chemin} → ${res.status} ${corps?.title ?? ''}`);
+  return corps;
+}
+
+function remplir(select, items, libelle) {
+  select.innerHTML = '';
+  for (const it of items) {
+    const o = document.createElement('option');
+    o.value = it.id; o.textContent = libelle(it);
+    select.append(o);
+  }
+}
+
+$('btnConnexion').onclick = async () => {
+  try {
+    const r = await appel('/api/auth/connexion', { method: 'POST', body: JSON.stringify({ telephone: $('tel').value, pin: $('pin').value }) });
+    jeton = r.jeton;
+    log(`Connecté : ${r.nom} (${r.role})${r.premierPin ? ' — PIN enregistré' : ''}`, 'ok');
+    const choix = await appel('/api/referentiels/choix');
+    remplir($('classe'), choix.classes, c => `${c.suggeree ? '★ ' : ''}${c.nom} — ${c.section}`);
+    remplir($('matiere'), choix.matieres, m => `${m.suggeree ? '★ ' : ''}${m.nom} — ${m.section}`);
+    remplir($('type'), choix.types, t => t.nom);
+    $('btnEnvoyer').disabled = false;
+  } catch (e) { log(e.message, 'ko'); }
+};
+
+// SHA-256 : doublon exact.
+async function sha256(fichier) {
+  const h = await crypto.subtle.digest('SHA-256', await fichier.arrayBuffer());
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// dHash : image réduite à 9×8 en niveaux de gris ; chaque bit dit si un pixel est plus clair que son voisin.
+// Résiste à la recompression de WhatsApp et aux petits recadrages.
+async function dHash(fichier) {
+  if (!fichier.type.startsWith('image/')) return null;
+  const img = await createImageBitmap(fichier);
+  const c = new OffscreenCanvas(9, 8), ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, 9, 8);
+  const px = ctx.getImageData(0, 0, 9, 8).data;
+  const gris = i => px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
+  let h = 0n;
+  for (let y = 0; y < 8; y++)
+    for (let x = 0; x < 8; x++)
+      h = (h << 1n) | (gris(y * 9 + x) > gris(y * 9 + x + 1) ? 1n : 0n);
+  return BigInt.asIntN(64, h).toString(); // entier signé, envoyé en texte
+}
+
+$('btnEnvoyer').onclick = async () => {
+  const f = $('fichier').files[0];
+  if (!f) return log('Choisissez un fichier.', 'ko');
+  $('btnEnvoyer').disabled = true;
+  try {
+    log(`Fichier : ${f.name} (${(f.size / 1024).toFixed(0)} Ko, ${f.type})`);
+    const [empreinte, visuel] = await Promise.all([sha256(f), dHash(f)]);
+    log(`SHA-256 : ${empreinte.slice(0, 16)}…  dHash : ${visuel ?? '—'}`);
+
+    const doublons = await appel('/api/doublons/verifier', { method: 'POST', body: JSON.stringify({ sha256: empreinte, dHash: visuel }) });
+    if (doublons.length) {
+      for (const d of doublons) log(`Doublon ${d.exact ? 'exact' : 'visuel (distance ' + d.distance + ')'} : « ${d.titre} », ${d.statut}`, 'ko');
+      if (!confirm('Doublon probable. Envoyer quand même ?')) return;
+    } else log('Aucun doublon.', 'ok');
+
+    const { url } = await appel('/api/fichiers/session', { method: 'POST', body: JSON.stringify({ nom: f.name, typeMime: f.type, taille: f.size }) });
+    log('Session Drive obtenue. Envoi direct vers Google…');
+
+    // Le test qui compte : si cette requête échoue avec une erreur CORS, l'envoi direct ne marche pas.
+    const put = await fetch(url, { method: 'PUT', headers: { 'Content-Type': f.type }, body: f });
+    if (!put.ok) throw new Error(`Drive a répondu ${put.status}`);
+    const { id: driveFileId } = await put.json();
+    log(`Envoi Drive réussi : ${driveFileId}`, 'ok');
+
+    const r = await appel('/api/demandes', { method: 'POST', body: JSON.stringify({
+      titre: 'Test — ' + f.name, note: null, dateLimite: null,
+      matiereId: $('matiere').value, typeDocumentId: $('type').value,
+      classes: [{ classeId: $('classe').value, copies: Number($('copies').value) }],
+      fichiers: [{ nomOriginal: f.name, typeMime: f.type, taille: f.size, nbPages: 1,
+                   sha256: empreinte, dHash: visuel, driveFileId, miniatureDriveId: null }]
+    }) });
+    log(`Demande créée : ${r.id}. Parcours complet validé ✔`, 'ok');
+  } catch (e) {
+    log(e.message + (e instanceof TypeError ? ' — probablement un blocage CORS (voir la console du navigateur).' : ''), 'ko');
+  } finally {
+    $('btnEnvoyer').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

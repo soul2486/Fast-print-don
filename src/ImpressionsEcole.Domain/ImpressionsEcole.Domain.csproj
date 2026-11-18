@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Aucune dépendance : le domaine reste pur. -->
+</Project>

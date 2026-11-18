@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ImpressionsEcole.Domain/ImpressionsEcole.Domain.csproj" />
+    <Project Path="src/ImpressionsEcole.Application/ImpressionsEcole.Application.csproj" />
+    <Project Path="src/ImpressionsEcole.Infrastructure/ImpressionsEcole.Infrastructure.csproj" />
+    <Project Path="src/ImpressionsEcole.Api/ImpressionsEcole.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ImpressionsEcole.Domain.Tests/ImpressionsEcole.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
