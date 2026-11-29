@@ -59,7 +59,8 @@ Le téléphone est enregistré au format `+237XXXXXXXXX` : « 677 12 34 56 » et
 4. Identifiants → « ID client OAuth », type « Application Web », URI de redirection `https://developers.google.com/oauthplayground` → `ClientId`, `ClientSecret`.
 5. Sur l'OAuth Playground (roue dentée → « Use your own OAuth credentials »), autorise la portée `https://www.googleapis.com/auth/drive.file` avec le compte de l'école, puis « Exchange authorization code for tokens » → `RefreshToken`.
 
-En local, mets ces valeurs dans les *user secrets* plutôt que dans `appsettings` :
+En local, mets les identifiants sensibles dans les *user secrets* plutôt que dans `appsettings` :
+`dotnet user-secrets set "GoogleDrive:ClientSecret" "COLLER_ICI_LE_CLIENT_SECRET" --project src/ImpressionsEcole.Api`
 `dotnet user-secrets set "GoogleDrive:RefreshToken" "COLLER_ICI_LE_REFRESH_TOKEN" --project src/ImpressionsEcole.Api`
 
 ## Tester l'envoi direct vers Drive (à faire avant le front)
